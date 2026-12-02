@@ -85,21 +85,24 @@ namespace MizuofCheatMod.UI
 						TwoColInput("礼仪", "chaReigi", s, ref _bufCRe, "道德", "chaDoutoku", s, ref _bufCDo);
 						TwoColInput("想像", "senSouzou", s, ref _bufSSo, "创作", "senSousaku", s, ref _bufSSa);
 						TwoColInput("音感", "senOnkan", s, ref _bufSOn, "美感", "senBikan", s, ref _bufSBi);
+						ModMenu.Gap(6);
+						TabAcademy.RenderAttributeBoost();
 						ModMenu.Gap(2f);
-						if (ModMenu.GoldBtn("一键999 (全属性)", 160))
+						if (ModMenu.GoldBtn("全属性设为 99999", 160))
 						{
-							GameMethodResolver.SetAttribute("phyKinryoku", 999); GameMethodResolver.SetAttribute("phySeimei", 999);
-							GameMethodResolver.SetAttribute("phyKonjyo", 999); GameMethodResolver.SetAttribute("phyBinsho", 999);
-							GameMethodResolver.SetAttribute("intBungaku", 999); GameMethodResolver.SetAttribute("intSanjyutsu", 999);
-							GameMethodResolver.SetAttribute("intMajyutsu", 999); GameMethodResolver.SetAttribute("intShinkou", 999);
-							GameMethodResolver.SetAttribute("chaBibou", 999); GameMethodResolver.SetAttribute("chaShakou", 999);
-							GameMethodResolver.SetAttribute("chaReigi", 999); GameMethodResolver.SetAttribute("chaDoutoku", 999);
-							GameMethodResolver.SetAttribute("senSouzou", 999); GameMethodResolver.SetAttribute("senSousaku", 999);
-							GameMethodResolver.SetAttribute("senOnkan", 999); GameMethodResolver.SetAttribute("senBikan", 999);
+							GameMethodResolver.SetAttribute("phyKinryoku", 99999); GameMethodResolver.SetAttribute("phySeimei", 99999);
+							GameMethodResolver.SetAttribute("phyKonjyo", 99999); GameMethodResolver.SetAttribute("phyBinsho", 99999);
+							GameMethodResolver.SetAttribute("intBungaku", 99999); GameMethodResolver.SetAttribute("intSanjyutsu", 99999);
+							GameMethodResolver.SetAttribute("intMajyutsu", 99999); GameMethodResolver.SetAttribute("intShinkou", 99999);
+							GameMethodResolver.SetAttribute("chaBibou", 99999); GameMethodResolver.SetAttribute("chaShakou", 99999);
+							GameMethodResolver.SetAttribute("chaReigi", 99999); GameMethodResolver.SetAttribute("chaDoutoku", 99999);
+							GameMethodResolver.SetAttribute("senSouzou", 99999); GameMethodResolver.SetAttribute("senSousaku", 99999);
+							GameMethodResolver.SetAttribute("senOnkan", 99999); GameMethodResolver.SetAttribute("senBikan", 99999);
 							ModMenu.Label("已执行");
 						}
 					}
 				});
+				ModMenu.Card(RenderAgeStage);
 			}, delegate
 			{
 				ModMenu.Card(delegate
@@ -149,6 +152,40 @@ namespace MizuofCheatMod.UI
 		/// <summary>
 		/// 两列并排的可编辑输入行（使用 Resolver 调用游戏方法）
 		/// </summary>
+		private static void RenderAgeStage()
+		{
+			ModMenu.BoldLabel("年龄阶段");
+			var data = GameReflect.MyData.Obj as MyData;
+			var period = data?.periodDataCurrent;
+			if (period == null)
+			{
+				ModMenu.Label("进入存档后可查看年龄阶段。");
+				return;
+			}
+
+			ModMenu.Label(period.isChildhood ? "当前为幼年阶段" : $"当前为学园阶段 · 第 {period.year} 年");
+			if (!period.isChildhood) return;
+			ModMenu.Label("进入学园阶段会推进存档时间。");
+			if (ModMenu.RoseBtn("进入学园阶段", 130))
+				GameActions.Schedule(() => GameActions.RunFieldAction((controller, game) =>
+				{
+					if (!game.periodDataCurrent.isChildhood) return "已经进入学园阶段。";
+					if (game.periodDataList == null || game.statusDataHistory == null)
+						return "当前存档缺少阶段数据。";
+					int next = game.periodDataList.FindIndex(stage => stage != null && !stage.isChildhood);
+					if (next <= game.period || next >= game.statusDataHistory.Count)
+						return "当前存档缺少可用的学园阶段数据。";
+					game.period = next;
+					game.status.period = next;
+					game.OpenMonth();
+					controller.RefreshUI(true);
+					controller.ChangeLocation(LocationType.HOME, 0f, false, false);
+					Main.PanelVisible = false;
+					return $"已进入学园阶段（第 {next} 期）。";
+				}));
+			ModMenu.Label(GameActions.Status);
+		}
+
 		private static void TwoColInput(string label1, string field1, Dyn stat, ref string buf1,
 			string label2, string field2, Dyn stat2, ref string buf2)
 		{

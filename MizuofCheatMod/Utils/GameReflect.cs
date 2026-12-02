@@ -374,7 +374,8 @@ namespace MizuofCheatMod.Utils
 			string key = type.FullName + "." + propName;
 			return _propertyCache.GetOrAdd(key, _ =>
 			{
-				PropertyInfo p = type.GetProperty(propName, BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance);
+				PropertyInfo p = type.GetProperty(propName, BindingFlags.Public | BindingFlags.Static |
+					BindingFlags.Instance | BindingFlags.FlattenHierarchy);
 				return p;
 			});
 		}
@@ -676,7 +677,7 @@ namespace MizuofCheatMod.Utils
 			}
 			catch (Exception ex)
 			{
-				MelonLogger.Msg("[Reflect] Call " + method + ": " + ex.Message);
+				MelonLogger.Msg("[Reflect] Call " + method + ": " + ex.GetBaseException());
 				return null;
 			}
 		}

@@ -497,103 +497,40 @@ namespace MizuofCheatMod.Harmony
 			{
 				return;
 			}
-			if (_customJobIds.Count == 0)
-			{
-				// 未选择任何自定义结局时，仅返回 Queen（第一个）避免空列表
-				__result = new System.Collections.Generic.List<EndingJobData>
-				{
-					__instance.endingJobDataList[0]
-				};
-				return;
-			}
-			// 只返回用户选择的结局（最多6个）
+			var jobs = __instance.endingJobDataList;
+			if (jobs == null || _customJobIds.Count == 0) return;
+
 			var filtered = new System.Collections.Generic.List<EndingJobData>();
 			foreach (int id in _customJobIds)
 			{
-				// endingJobDataList 索引从 1 开始对应 jobId
-				int index = id - 1;
-				if (index >= 0 && index < __instance.endingJobDataList.Count)
-				{
-					filtered.Add(__instance.endingJobDataList[index]);
-				}
+				EndingJobData job = jobs.Find(candidate => candidate != null && candidate.jobId == id);
+				if (job != null) filtered.Add(job);
 			}
-			if (filtered.Count == 0)
-			{
-				filtered.Add(__instance.endingJobDataList[0]);
-			}
-			__result = filtered;
+			if (filtered.Count > 0) __result = filtered;
 		}
 
-		// ================================================================
-		//  shop_all_items: 武器店/服装店显示全部物品
-		//  直接修改 MyData.itemGroupDataList 中的物品组，使其包含所有物品ID
-		//  配合 item_free_shop 实现定价0元
-		// ================================================================
 		private static void PatchShopAllItems()
 		{
-			// 无需 Harmony 补丁，全部在帧更新中完成
-			// (因为 PeriodData 的商店字段是 Int32 字段，不是属性，无法 Hook)
-			MelonLogger.Msg("[Harmony] shop_all_items: 使用帧更新模式 (direct reflection)");
+			MethodInfo original = typeof(MyData).GetMethod(nameof(MyData.GetItemDataByShop),
+				new[] { typeof(LocationType) });
+			if (original == null)
+			{
+				MelonLogger.Warning("[Harmony] MyData.GetItemDataByShop 未找到，商店全物品停用");
+				return;
+			}
+
+			MethodInfo postfix = typeof(PatchController).GetMethod(nameof(ShopAllItemsPostfix),
+				BindingFlags.NonPublic | BindingFlags.Static);
+			_instance.Patch(original, postfix: new HarmonyMethod(postfix));
+			MelonLogger.Msg("[Harmony] shop_all_items → MyData.GetItemDataByShop [Postfix]");
 		}
 
-		/// <summary>
-		/// 在运行时应用商店全物品修改（由 Main.ExecuteFrameFeatures 调用）
-		/// </summary>
-		internal static void ApplyShopAllItems()
+		private static void ShopAllItemsPostfix(MyData __instance, LocationType __0,
+			ref System.Collections.Generic.List<ItemData> __result)
 		{
-			try
-			{
-				Dyn m = Utils.GameReflect.MyData;
-				if (!m) return;
-
-				int loc = m.I("location");
-				if (loc != 8 && loc != 9) return;
-
-				// 获取 PeriodData 中的商店物品组 ID
-				Dyn pd = m.O("periodDataCurrent");
-				if (!pd) return;
-
-				int weaponGroupId = pd.I("weaponshopItems");
-				int dressGroupId = pd.I("dressshopItems");
-
-				// 获取当前所有物品的 ID 列表
-				Dyn allItems = m.O("itemDataList");
-				if (!allItems || allItems.Count == 0) return;
-
-				System.Collections.Generic.List<int> allItemIds =
-					new System.Collections.Generic.List<int>();
-				for (int i = 0; i < allItems.Count; i++)
-				{
-					allItemIds.Add(allItems[i].I("itemId"));
-				}
-
-				// 获取 itemGroupDataList，修改对应的物品组
-				Dyn groups = m.O("itemGroupDataList");
-				if (!groups) return;
-
-				int targetId = (loc == 8) ? weaponGroupId : dressGroupId;
-				if (targetId <= 0) return;
-
-				for (int i = 0; i < groups.Count; i++)
-				{
-					int gid = groups[i].I("itemGroupId");
-					if (gid == targetId)
-					{
-						// 直接替换 itemIds 为全部物品 ID
-						object itemIdsObj = Utils.GameReflect.GetFieldObj(groups[i].Obj, "itemIds");
-						if (itemIdsObj is System.Collections.IList list)
-						{
-							list.Clear();
-							foreach (int id in allItemIds)
-							{
-								list.Add(id);
-							}
-						}
-						break;
-					}
-				}
-			}
-			catch { }
+			if (!FeatureRegistry.IsEnabled("shop_all_items") || __instance.itemDataList == null) return;
+			if (__0 != LocationType.CENTRAL_WEAPONSHOP && __0 != LocationType.CENTRAL_DRESSSHOP) return;
+			__result = __instance.itemDataList.FindAll(item => item != null);
 		}
 	}
 }

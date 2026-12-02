@@ -9,16 +9,16 @@ namespace MizuofCheatMod.UI
 	{
 		private const int PW = 920;
 		private const int PH = 560;
-		private const int TB = 26;
-		private const int SB = 22;
+		private const int TB = 38;
+		private const int SB = 26;
 		private const int CH = PH - TB - SB;
 		internal const int ColW = 430;
 		internal const int ColGap = 10;
 
 		internal static int ActiveTab { get; private set; }
 		private static Vector2 _scroll;
+		private static int _pendingTab = -1;
 		private static Rect _winRect;
-		private static bool _sizeOk;
 		private static bool _renderFail;
 		private static float _retryTime;
 
@@ -48,7 +48,7 @@ namespace MizuofCheatMod.UI
 				return;
 			}
 			_stylesCached = true;
-			_overlayStyle = BgStyle(new Color(1f, 0.96f, 0.93f, 0.92f));
+			_overlayStyle = BgStyle(new Color(0.19f, 0.12f, 0.15f, 0.48f));
 			_panelBgStyle = BgStyle(GUIStyleBuilder.Palettes.BgPanel);
 			_panelBdrStyle = BdrStyle();
 		}
@@ -59,26 +59,37 @@ namespace MizuofCheatMod.UI
 			{
 				return;
 			}
+			Matrix4x4 previousMatrix = GUI.matrix;
 			try
 			{
 				EnsureStyles();
-				if (!_sizeOk || Math.Abs(Screen.width - _winRect.width) > 10)
+				if (Event.current.type == EventType.Layout && _pendingTab >= 0)
 				{
-					_winRect = new Rect((Screen.width - PW) / 2f, (Screen.height - PH) / 2f, PW, PH);
-					_sizeOk = true;
+					SetActiveTab(_pendingTab);
+					_pendingTab = -1;
 				}
+				float scale = Mathf.Clamp(Mathf.Min((Screen.width - 24f) / PW, (Screen.height - 24f) / PH), 0.1f, 1f);
+				_winRect = new Rect((Screen.width / scale - PW) / 2f, (Screen.height / scale - PH) / 2f, PW, PH);
+
 				Color prevBg = GUI.backgroundColor;
 				Color prevContent = GUI.contentColor;
 
 				GUI.Box(new Rect(0, 0, Screen.width, Screen.height), string.Empty, _overlayStyle);
 
+				GUI.matrix = previousMatrix * Matrix4x4.Scale(new Vector3(scale, scale, 1f));
 				GUI.BeginGroup(_winRect);
 				GUI.Box(new Rect(0, 0, PW, PH), string.Empty, _panelBgStyle);
 				GUI.Box(new Rect(0, 0, PW, PH), string.Empty, _panelBdrStyle);
 
+				GUILayout.BeginArea(new Rect(0, 5, PW, TB - 5));
 				RenderTabBar();
+				GUILayout.EndArea();
+				GUILayout.BeginArea(new Rect(0, TB, PW, CH));
 				RenderContent();
+				GUILayout.EndArea();
+				GUILayout.BeginArea(new Rect(0, PH - SB, PW, SB));
 				RenderStatusBar();
+				GUILayout.EndArea();
 
 				GUI.EndGroup();
 				GUI.backgroundColor = prevBg;
@@ -90,6 +101,10 @@ namespace MizuofCheatMod.UI
 				_renderFail = true;
 				_retryTime = Time.realtimeSinceStartup;
 				RecoverLayout();
+			}
+			finally
+			{
+				GUI.matrix = previousMatrix;
 			}
 		}
 
@@ -155,23 +170,23 @@ namespace MizuofCheatMod.UI
 
 		private static void RenderTabBar()
 		{
-			GUILayout.BeginHorizontal(GUILayout.Height(TB));
-			GUILayout.Space(4);
+			GUILayout.BeginHorizontal(GUILayout.Height(30));
+			GUILayout.Space(8);
 			for (int i = 0; i < TabNames.Length; i++)
 			{
 				bool active = i == ActiveTab;
 				if (GUILayout.Button(TabNames[i],
 					active ? GUIStyleBuilder.TabActive : GUIStyleBuilder.TabNormal,
-					GUILayout.Height(TB - 2)))
+					GUILayout.Height(28)))
 				{
-					SetActiveTab(i);
+					_pendingTab = i;
 				}
 				GUILayout.Space(2);
 			}
 			GUILayout.FlexibleSpace();
-			GUILayout.Space(4);
+			if (RoseBtn("关闭", 56)) Main.PanelVisible = false;
+			GUILayout.Space(8);
 			GUILayout.EndHorizontal();
-			GUILayout.Space(4);
 		}
 
 		private static void RenderContent()
@@ -253,13 +268,10 @@ namespace MizuofCheatMod.UI
 		{
 			GUILayout.BeginHorizontal(GUILayout.Height(SB));
 			GUILayout.Space(8);
-			GUILayout.Label("F1=面板  F2=快照  F3=Hook  F4=验证", GUIStyleBuilder.StatusBar);
+			GUILayout.Label("Mizuof", GUIStyleBuilder.BoldLabel);
 			GUILayout.FlexibleSpace();
-			int en = FeatureRegistry.EnabledCount;
-			int tot = FeatureRegistry.TotalCount;
-			int vf = FeatureRegistry.VerifiedCount;
-			GUILayout.Label("[" + en + "/" + tot + "] 开启  [" + vf + "] 已验证  Tab " + ActiveTab,
-				GUIStyleBuilder.StatusBar);
+			if (RoseBtn("B站", 54)) Application.OpenURL("https://space.bilibili.com/516995192/dynamic");
+			if (RoseBtn("www.mizu7.top", 116)) Application.OpenURL("http://www.mizu7.top/");
 			GUILayout.Space(8);
 			GUILayout.EndHorizontal();
 		}
@@ -410,19 +422,19 @@ namespace MizuofCheatMod.UI
 			GUILayout.Label(text, GUIStyleBuilder.ValueText);
 		}
 
-		internal static void Col(Action content)
+		internal static void Col(Action content, int width = ColW)
 		{
-			GUILayout.BeginVertical(GUILayout.Width(ColW));
+			GUILayout.BeginVertical(GUILayout.Width(width));
 			content?.Invoke();
 			GUILayout.EndVertical();
 		}
 
-		internal static void TwoCol(Action left, Action right)
+		internal static void TwoCol(Action left, Action right, int leftWidth = ColW, int rightWidth = ColW)
 		{
 			GUILayout.BeginHorizontal();
-			Col(left);
+			Col(left, leftWidth);
 			GUILayout.Space(ColGap);
-			Col(right);
+			Col(right, rightWidth);
 			GUILayout.EndHorizontal();
 		}
 

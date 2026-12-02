@@ -7,6 +7,7 @@ namespace MizuofCheatMod.UI
 	{
 		private static string _buf = string.Empty;
 		private static Vector2 _curScroll;
+		private static string _result = string.Empty;
 
 		internal static void Render()
 		{
@@ -21,18 +22,19 @@ namespace MizuofCheatMod.UI
 					if (m)
 					{
 						ModMenu.Label("当前班级 " + m.S("acClass"));
-						ModMenu.Label("课程次数 " + m.I("curriculumSessions"));
+						ModMenu.Label("课程次数 " + GameReflect.Status.I("curriculumSessions"));
 						ModMenu.Gap(2f);
 						if (ModMenu.GoldBtn("全部课程完成", 140))
 						{
 							Dyn curricula = m.O("curriculumDataList");
 							if (curricula)
 							{
+								int completed = 0;
 								for (int i = 0; i < curricula.Count; i++)
 								{
-									GameMethodResolver.CompleteCurriculum(curricula[i]);
+									if (GameMethodResolver.CompleteCurriculum(curricula[i])) completed++;
 								}
-								ModMenu.Label("已完成" + curricula.Count + "门课程");
+								_result = $"已标记 {completed} 门课程为完成。";
 							}
 						}
 					}
@@ -44,6 +46,7 @@ namespace MizuofCheatMod.UI
 				ModMenu.Card(delegate
 				{
 					ModMenu.BoldLabel("课程列表");
+					ModMenu.Label(_result);
 					ModMenu.Gap(2f);
 					_curScroll = GUILayout.BeginScrollView(_curScroll, GUILayout.Height(200));
 					Dyn m2 = GameReflect.MyData;
@@ -56,8 +59,13 @@ namespace MizuofCheatMod.UI
 							{
 								string cName = curricula[i].S("name");
 								int cLv = curricula[i].I("level");
-								string status = curricula[i].O("data").I("isComplete") > 0 ? "完成" : "进行中";
+								string status = curricula[i].O("data").I("isComplete") > 0 ? "完成" : curricula[i].O("data").I("isActive") > 0 ? "进行中" : "未开放";
+								GUILayout.BeginHorizontal();
 								ModMenu.Label(cName + " Lv." + cLv + " [" + status + "]");
+								GUILayout.FlexibleSpace();
+								if (ModMenu.RoseBtn("完成", 52) && GameMethodResolver.CompleteCurriculum(curricula[i]))
+									_result = $"已标记「{cName}」为完成。";
+								GUILayout.EndHorizontal();
 							}
 						}
 						else
@@ -67,77 +75,97 @@ namespace MizuofCheatMod.UI
 					}
 					GUILayout.EndScrollView();
 				});
-				ModMenu.Card(delegate
-				{
-					ModMenu.BoldLabel("技能解锁");
-					ModMenu.Gap(2f);
-					Dyn st = GameReflect.Status;
-					if (st)
-					{
-						ModMenu.Label("体力技能 " + (st.I("isUnlockSkillPhysical") > 0 ? "已解锁" : "未解锁"));
-						ModMenu.Label("知性技能 " + (st.I("isUnlockSkillIntelligence") > 0 ? "已解锁" : "未解锁"));
-						ModMenu.Label("魅力技能 " + (st.I("isUnlockSkillCharm") > 0 ? "已解锁" : "未解锁"));
-						ModMenu.Label("感性技能 " + (st.I("isUnlockSkillSense") > 0 ? "已解锁" : "未解锁"));
-						ModMenu.Gap(4f);
-						if (ModMenu.RoseBtn("全部技能解锁", 130))
-						{
-							GameMethodResolver.UnlockSkill("isUnlockSkillPhysical");
-							GameMethodResolver.UnlockSkill("isUnlockSkillIntelligence");
-							GameMethodResolver.UnlockSkill("isUnlockSkillCharm");
-							GameMethodResolver.UnlockSkill("isUnlockSkillSense");
-							// 同时点亮所有技能
-							Dyn skills = GameReflect.MyData.O("skillDataList");
-							if (skills)
-							{
-								for (int i = 0; i < skills.Count; i++)
-								{
-									skills[i].O("data").SI("isOpened", 1);
-									skills[i].O("data").SI("isLearned", 1);
-								}
-							}
-							ModMenu.Label("已解锁");
-						}
-					}
-				});
+				ModMenu.Card(RenderSkills);
 			}, delegate
 			{
 				ModMenu.Card(delegate
 				{
 					ModMenu.BoldLabel("属性提升");
 					ModMenu.Gap(2f);
-					if (ModMenu.GoldBtn("全属性 +10", 130))
-					{
-						Dyn s = GameReflect.Status;
-						if (s)
-						{
-							GameMethodResolver.SetAttribute("phyKinryoku", s.I("phyKinryoku") + 10);
-							GameMethodResolver.SetAttribute("phySeimei", s.I("phySeimei") + 10);
-							GameMethodResolver.SetAttribute("phyKonjyo", s.I("phyKonjyo") + 10);
-							GameMethodResolver.SetAttribute("phyBinsho", s.I("phyBinsho") + 10);
-							GameMethodResolver.SetAttribute("intBungaku", s.I("intBungaku") + 10);
-							GameMethodResolver.SetAttribute("intSanjyutsu", s.I("intSanjyutsu") + 10);
-							GameMethodResolver.SetAttribute("intMajyutsu", s.I("intMajyutsu") + 10);
-							GameMethodResolver.SetAttribute("intShinkou", s.I("intShinkou") + 10);
-							GameMethodResolver.SetAttribute("chaBibou", s.I("chaBibou") + 10);
-							GameMethodResolver.SetAttribute("chaShakou", s.I("chaShakou") + 10);
-							GameMethodResolver.SetAttribute("chaReigi", s.I("chaReigi") + 10);
-							GameMethodResolver.SetAttribute("chaDoutoku", s.I("chaDoutoku") + 10);
-							GameMethodResolver.SetAttribute("senSouzou", s.I("senSouzou") + 10);
-							GameMethodResolver.SetAttribute("senSousaku", s.I("senSousaku") + 10);
-							GameMethodResolver.SetAttribute("senOnkan", s.I("senOnkan") + 10);
-							GameMethodResolver.SetAttribute("senBikan", s.I("senBikan") + 10);
-							ModMenu.Label("已执行");
-						}
-					}
-					ModMenu.Label("16项属性各增加10点，不再受999限制");
+					RenderAttributeBoost();
 				});
 				ModMenu.Card(delegate
 				{
-					ModMenu.BoldLabel("课程次数");
+					ModMenu.BoldLabel("每轮可选课程（1–8）");
 					ModMenu.Gap(2f);
 					ModMenu.SmartInputRow("设定次数", GameReflect.Status, "curriculumSessions", ref _buf, v => GameMethodResolver.SetCurriculumSessions(v));
 				});
 			});
 		}
+
+		internal static void RenderSkills()
+		{
+			ModMenu.BoldLabel("普通技能与 EX 技能");
+			var game = GameReflect.MyData.Obj as MyData;
+			if (game == null || game.status == null || game.skillDataList == null)
+			{
+				ModMenu.Label("进入存档后可修改技能。");
+				return;
+			}
+
+			ModMenu.Label($"技能点数 {game.status.skillPoint}");
+			GUILayout.BeginHorizontal();
+			if (ModMenu.GoldBtn("学习全部技能", 128))
+				GameActions.Schedule(() =>
+				{
+					var data = GameReflect.MyData.Obj as MyData;
+					if (data == null || !data.isInited || data.status == null || data.skillDataList == null)
+						return "请先进入存档。";
+					data.status.isUnlockSkillPhysical = true;
+					data.status.isUnlockSkillIntelligence = true;
+					data.status.isUnlockSkillCharm = true;
+					data.status.isUnlockSkillSense = true;
+					int learned = 0;
+					foreach (SkillData skill in data.skillDataList)
+					{
+						if (skill?.data == null || skill.skillId == 0) continue;
+						skill.data.isOpened = true;
+						if (skill.data.isLearned) continue;
+						int points = data.status.skillPoint;
+						data.status.skillPoint = 1;
+						try
+						{
+							if (data.LearnSkillFromSkillId(skill.skillId)) learned++;
+						}
+						finally
+						{
+							data.status.skillPoint = (int)System.Math.Min(int.MaxValue, (long)points + data.status.skillPoint);
+						}
+					}
+					return $"新增学习 {learned} 项技能。";
+				});
+			if (ModMenu.RoseBtn("技能点 +999", 115))
+				game.status.skillPoint = (int)System.Math.Min(int.MaxValue, (long)game.status.skillPoint + 999);
+			GUILayout.EndHorizontal();
+			ModMenu.Label(GameActions.Status);
+		}
+
+		private static readonly string[] Attributes =
+		{
+			"phyKinryoku", "phySeimei", "phyKonjyo", "phyBinsho",
+			"intBungaku", "intSanjyutsu", "intMajyutsu", "intShinkou",
+			"chaBibou", "chaShakou", "chaReigi", "chaDoutoku",
+			"senSouzou", "senSousaku", "senOnkan", "senBikan"
+		};
+
+		internal static void RenderAttributeBoost()
+		{
+			Dyn status = GameReflect.Status;
+			bool enabled = GUI.enabled;
+			GUI.enabled = enabled && status;
+			GUILayout.BeginHorizontal();
+			if (ModMenu.GoldBtn("全属性 +10", 94)) Boost(status, 10);
+			if (ModMenu.GoldBtn("全属性 +50", 94)) Boost(status, 50);
+			if (ModMenu.GoldBtn("全属性 +100", 100)) Boost(status, 100);
+			GUILayout.EndHorizontal();
+			GUI.enabled = enabled;
+		}
+
+		private static void Boost(Dyn status, int amount)
+		{
+			foreach (string field in Attributes)
+				GameMethodResolver.SetAttribute(field, (int)System.Math.Min(int.MaxValue, (long)status.I(field) + amount));
+		}
+
 	}
 }

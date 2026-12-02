@@ -6,14 +6,14 @@ namespace MizuofCheatMod.UI
 {
 	internal static class TabEvents
 	{
+		private static bool _confirmStoryExit;
+		private static string _storyKeyInput;
+		private static string _storyKeyStatus = string.Empty;
 		private static string _eventIdBuf = string.Empty;
+		private static string _achievementId = string.Empty;
+		private static string _achievementStatus = string.Empty;
 		private static Vector2 _endingScroll;
 		private static int _selectedEndingJob = -1;
-
-		// 已知成就/事件ID范围参考
-		private static readonly string[] KnownEventRanges = {
-			"成就ID: 0-103", "一般事件: 1000+", "角色事件: 2000+"
-		};
 
 		internal static void Render()
 		{
@@ -49,30 +49,7 @@ namespace MizuofCheatMod.UI
 					}
 					ModMenu.Gap(2f);
 
-					// 显示当前周期和结局信息
-					Dyn mdInfo = GameReflect.MyData;
-					if (mdInfo)
-					{
-						int curPeriod = mdInfo.I("period");
-						Dyn pdl = mdInfo.O("periodDataList");
-						int maxP = pdl ? pdl.Count : 0;
-						ModMenu.Label("当前周期: " + curPeriod + " / " + (maxP > 0 ? maxP.ToString() : "?"));
-					}
-					ModMenu.Gap(2f);
-
-					Dyn ed = GameReflect.MyData.O("endingJob");
-					if (ed && ed.Obj != null)
-					{
-						ModMenu.Label("已设结局: " + ed.S("name") + " (ID:" + ed.I("jobId") + ")");
-					}
-					else
-					{
-						ModMenu.Label("未设定结局");
-					}
-					ModMenu.Gap(4f);
-
-					// 列出所有可选结局（多选，最多6个）
-					ModMenu.BoldLabel("全部结局列表 (勾选替换，最多6个)");
+					ModMenu.BoldLabel(allJobs ? "选择要替换的职业（最多 6 个）" : "选择要播放的职业结局");
 					ModMenu.Gap(2f);
 					var savedIds = new System.Collections.Generic.HashSet<int>(
 						Harmony.PatchController.GetCustomJobIds());
@@ -86,7 +63,7 @@ namespace MizuofCheatMod.UI
 							int jId = endingJobs[i].I("jobId");
 							bool isChecked = savedIds.Contains(jId);
 							Color prev = GUI.backgroundColor;
-							if (isChecked)
+							if (isChecked || (!allJobs && _selectedEndingJob == i))
 							{
 								GUI.backgroundColor = Color.green;
 							}
@@ -138,127 +115,52 @@ namespace MizuofCheatMod.UI
 					}
 					else if (_selectedEndingJob >= 0 && endingJobs && _selectedEndingJob < endingJobs.Count)
 					{
-						if (ModMenu.GoldBtn("设定此结局并触发", 180))
+						if (ModMenu.GoldBtn("播放所选职业结局", 180))
 						{
-							object jobObj = endingJobs[_selectedEndingJob].Obj;
-							int jId = endingJobs[_selectedEndingJob].I("jobId");
-							string jName = endingJobs[_selectedEndingJob].S("name");
-
-							bool triggered = EndingTriggerDiscovery.TriggerEnding(jobObj, jId);
-							Dyn md = GameReflect.MyData;
-							if (md)
-							{
-								int after = md.I("period");
-								Dyn ej = md.O("endingJob");
-								string ejName = ej ? ej.S("name") : "(无)";
-								ModMenu.Label("结局: " + ejName + " | period: " + after + " | " + (triggered ? "[触发]" : "[未触发]"));
-							}
-							else
-							{
-								ModMenu.Label(triggered ? "结局已触发" : "触发失败");
-							}
+							int jobId = endingJobs[_selectedEndingJob].I("jobId");
+							GameActions.Schedule(() => GameActions.RunFieldAction(
+								(controller, data) => EndingTriggerDiscovery.TriggerEnding(controller, data, jobId)));
 						}
 					}
 					else
 					{
-						ModMenu.Label("在列表中点击一个结局→触发; 或开启替换模式选多个");
+						ModMenu.Label("从上方列表选择一个职业。");
 					}
 				});
 
-				// === 快速结局（剩余回合=1） ===
+				// === 快速进入毕业流程 ===
 				ModMenu.Card(delegate
 				{
 					ModMenu.BoldLabel("快速触发结局");
 					ModMenu.Gap(2f);
-					ModMenu.Label("无需选择角色，直接推进到游戏终点");
-					ModMenu.Gap(2f);
-					if (ModMenu.CoralBtn("强制推进触发结局", 220))
+					ModMenu.Label("跳过年终回顾，直接打开游戏的职业选择。");
+					ModMenu.Gap(4);
+					if (ModMenu.CoralBtn("打开职业选择", 160))
 					{
-						bool triggered = EndingTriggerDiscovery.QuickTriggerEnding();
-						Dyn md = GameReflect.MyData;
-						if (md)
-						{
-							int after = md.I("period");
-							ModMenu.Label("已执行 (period: " + after + ") " + (triggered ? "结局已触发" : "可能未触发"));
-						}
-						else
-						{
-							ModMenu.Label("已执行" + (triggered ? " [触发]" : " [可能未触发]"));
-						}
+						GameActions.Schedule(() => GameActions.RunFieldAction(EndingTriggerDiscovery.QuickTriggerEnding));
 					}
-					ModMenu.Label("将推进到最终周期，触发游戏自然结局判定");
-					ModMenu.Label("配合「结局控制」选择具体结局一起使用");
 				});
 
-				// === 技能点管理 ===
-				ModMenu.Card(delegate
-				{
-					ModMenu.BoldLabel("技能点管理");
-					ModMenu.Gap(2f);
-					Dyn s = GameReflect.Status;
-					if (s)
-					{
-						ModMenu.Label("体力技能 " + (s.I("isUnlockSkillPhysical") > 0 ? "已解锁" : "未解锁"));
-						ModMenu.Label("知性技能 " + (s.I("isUnlockSkillIntelligence") > 0 ? "已解锁" : "未解锁"));
-						ModMenu.Label("魅力技能 " + (s.I("isUnlockSkillCharm") > 0 ? "已解锁" : "未解锁"));
-						ModMenu.Label("感性技能 " + (s.I("isUnlockSkillSense") > 0 ? "已解锁" : "未解锁"));
-						ModMenu.Gap(2f);
-						if (ModMenu.GoldBtn("全部点亮", 100))
-						{
-							GameMethodResolver.UnlockSkill("isUnlockSkillPhysical");
-							GameMethodResolver.UnlockSkill("isUnlockSkillIntelligence");
-							GameMethodResolver.UnlockSkill("isUnlockSkillCharm");
-							GameMethodResolver.UnlockSkill("isUnlockSkillSense");
-							// 同时点亮技能列表中所有技能
-							Dyn skills = GameReflect.MyData.O("skillDataList");
-							if (skills)
-							{
-								for (int i = 0; i < skills.Count; i++)
-								{
-									skills[i].O("data").SI("isOpened", 1);
-									skills[i].O("data").SI("isLearned", 1);
-								}
-								ModMenu.Label("共点亮 " + skills.Count + " 个技能");
-							}
-						}
-					}
-				});
+				ModMenu.Card(TabAcademy.RenderSkills);
 			}, delegate
 			{
-				// === 剧情事件触发 ===
+				ModMenu.Card(RenderStoryRecovery);
 				ModMenu.Card(delegate
 				{
-					ModMenu.BoldLabel("剧情事件直接触发");
-					ModMenu.Gap(2f);
-					ModMenu.Label("输入事件/成就ID后点击触发");
+					ModMenu.BoldLabel("按编号播放剧情");
+					ModMenu.Label("使用游戏事件编号，例如 MAIN_17_1。");
+					ModMenu.Gap(6);
 					GUILayout.BeginHorizontal();
-					_eventIdBuf = GUILayout.TextField(_eventIdBuf ?? string.Empty,
-						GUIStyleBuilder.TextField, GUILayout.Width(100), GUILayout.Height(18));
-					if (ModMenu.RoseBtn("触发", 50))
+					_eventIdBuf = GUILayout.TextField(_eventIdBuf, GUIStyleBuilder.TextField,
+						GUILayout.ExpandWidth(true), GUILayout.Height(22));
+					if (ModMenu.RoseBtn("播放", 64))
 					{
-						if (int.TryParse(_eventIdBuf.Trim(), out int id))
-						{
-							Dyn ac = GameReflect.GetSingleton("AchievementController");
-							if (ac)
-							{
-								ac.CM("Unlock", id);
-								ModMenu.Label("已尝试触发 ID=" + id);
-							}
-							else
-							{
-								ModMenu.Label("AchievementController 不可用");
-							}
-						}
+						string eventId = _eventIdBuf.Trim();
+						GameActions.Schedule(() => GameActions.RunFieldAction(
+							(controller, data) => GameActions.PlayStory(controller, data, eventId)));
 					}
 					GUILayout.EndHorizontal();
-					ModMenu.Gap(4f);
-
-					// 已知事件范围参考
-					ModMenu.BoldLabel("已知参考ID范围");
-					foreach (string range in KnownEventRanges)
-					{
-						ModMenu.Label("  " + range);
-					}
+					ModMenu.Label(GameActions.Status);
 				});
 
 				// === 结局诊断 ===
@@ -281,6 +183,26 @@ namespace MizuofCheatMod.UI
 				{
 					ModMenu.BoldLabel("成就快捷操作");
 					ModMenu.Gap(2f);
+					GUILayout.BeginHorizontal();
+					ModMenu.Label("成就编号");
+					_achievementId = GUILayout.TextField(_achievementId, GUIStyleBuilder.TextField,
+						GUILayout.Width(80), GUILayout.Height(20));
+					if (ModMenu.RoseBtn("解锁", 52))
+					{
+						Dyn achievements = GameReflect.GetSingleton("AchievementController");
+						if (!int.TryParse(_achievementId.Trim(), out int id) || id < 0)
+							_achievementStatus = "请输入数字成就编号。";
+						else if (!achievements)
+							_achievementStatus = "成就系统尚未加载。";
+						else
+						{
+							achievements.CM("Unlock", id);
+							_achievementStatus = $"已请求解锁成就 {id}。";
+						}
+					}
+					GUILayout.EndHorizontal();
+					ModMenu.Label(_achievementStatus);
+					ModMenu.Gap(6);
 					if (ModMenu.GoldBtn("解锁全部成就(0-103)", 180))
 					{
 						Dyn ac = GameReflect.GetSingleton("AchievementController");
@@ -315,5 +237,46 @@ namespace MizuofCheatMod.UI
 				});
 			});
 		}
+
+		private static void RenderStoryRecovery()
+		{
+			ModMenu.BoldLabel("剧情跳过与恢复");
+			ModMenu.Gap(6);
+			if (ModMenu.GoldBtn($"跳过当前剧情 ({ModConfig.StorySkipKey})", 175))
+			{
+				_confirmStoryExit = false;
+				GameActions.Schedule(GameActions.SkipCurrentStory);
+			}
+			ModMenu.Gap(4);
+			GUILayout.BeginHorizontal();
+			if (ModMenu.CoralBtn(_confirmStoryExit ? "确认返回标题" : "卡住时返回标题", 150))
+			{
+				if (_confirmStoryExit) GameActions.Schedule(GameActions.ReturnToTitleWithoutSaving);
+				_confirmStoryExit = !_confirmStoryExit;
+			}
+			bool enabled = GUI.enabled;
+			GUI.enabled = enabled && _confirmStoryExit;
+			if (ModMenu.RoseBtn("取消", 52)) _confirmStoryExit = false;
+			GUI.enabled = enabled;
+			GUILayout.EndHorizontal();
+			ModMenu.Label(_confirmStoryExit ? "返回标题会丢弃未保存的进度。" : GameActions.Status);
+			ModMenu.Gap(8);
+			GUILayout.BeginHorizontal();
+			ModMenu.Label("跳过快捷键");
+			_storyKeyInput = GUILayout.TextField(_storyKeyInput ?? ModConfig.StorySkipKey.ToString(),
+				GUIStyleBuilder.TextField, GUILayout.Width(58), GUILayout.Height(20));
+			if (ModMenu.RoseBtn("保存", 48))
+				_storyKeyStatus = ModConfig.TrySetStorySkipKey(_storyKeyInput)
+					? $"已保存为 {ModConfig.StorySkipKey}。" : "请输入 F6–F15。";
+			if (ModMenu.RoseBtn("恢复默认", 82))
+			{
+				_storyKeyInput = ModConfig.DefaultStorySkipKey.ToString();
+				ModConfig.TrySetStorySkipKey(_storyKeyInput);
+				_storyKeyStatus = $"已恢复 {ModConfig.DefaultStorySkipKey}。";
+			}
+			GUILayout.EndHorizontal();
+			ModMenu.Label(_storyKeyStatus);
+		}
+
 	}
 }

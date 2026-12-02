@@ -290,36 +290,18 @@ namespace MizuofCheatMod.Utils
 			m.SI("situation", value);
 		}
 
-		internal static bool TryChangeLocation(int locationValue)
-		{
-			Dyn m = GameReflect.MyData;
-			if (!m) return false;
-			if (TryCall("MyData", "SetLocation", m.Obj, locationValue)) return true;
-			if (TryCall("MyData", "MoveLocation", m.Obj, locationValue)) return true;
-			if (TryCall("MyData", "ChangeLocation", m.Obj, locationValue)) return true;
-			if (TryCall("MyData", "Teleport", m.Obj, locationValue)) return true;
-			return false;
-		}
-
 		internal static void SetCurriculumSessions(int value)
 		{
-			object st = GameReflect.GetStatus();
-			if (st == null) return;
-			if (TryCall("Status", "SetCurriculumSessions", st, value)) return;
-			if (TryCall("Status", "setCurriculumSessions", st, value)) return;
-			GameReflect.SetInt(st, "curriculumSessions", value);
+			GameReflect.Status.SI("curriculumSessions", UnityEngine.Mathf.Clamp(value, 1, 8));
 		}
 
-		internal static void CompleteCurriculum(Dyn curriculum)
+		internal static bool CompleteCurriculum(Dyn curriculum)
 		{
-			if (!curriculum) return;
-			Dyn cd = curriculum.O("data");
-			if (!cd) return;
-			if (TryCall("CurriculumData", "Complete", cd.Obj)) return;
-			if (TryCall("CurriculumData", "SetComplete", cd.Obj, true)) return;
-			cd.SI("isComplete", 1);
-			cd.SI("isActive", 1);
-			cd.SI("restHP", 999);
+			if (!(curriculum?.Obj is CurriculumData course) || course.data == null) return false;
+			course.data.restHP = 0;
+			course.data.isActive = false;
+			course.data.isComplete = true;
+			return true;
 		}
 
 		// ====================================================================

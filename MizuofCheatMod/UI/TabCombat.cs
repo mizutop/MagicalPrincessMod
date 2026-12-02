@@ -14,9 +14,29 @@ namespace MizuofCheatMod.UI
 
 		internal static void Render()
 		{
-			ModMenu.Section("战斗系统");
+			ModMenu.Section("战斗");
 			ModMenu.TwoCol(delegate
 			{
+				ModMenu.Card(delegate
+				{
+					bool inBattle = GameActions.Controller?.isBattleActive == true;
+					ModMenu.BoldLabel(inBattle ? "战斗进行中" : "当前未进入战斗");
+					ModMenu.Gap(8);
+					GUILayout.BeginHorizontal();
+					if (ModMenu.RoseBtn("白天训练战", 130))
+						GameActions.Schedule(() => GameActions.RunFieldAction(GameActions.StartPracticeBattle));
+					if (ModMenu.RoseBtn("本期红月战斗", 130))
+						GameActions.Schedule(() => GameActions.RunFieldAction(GameActions.OpenRedMoonBattle));
+					GUILayout.EndHorizontal();
+					ModMenu.Gap(6);
+					bool enabled = GUI.enabled;
+					GUI.enabled = enabled && inBattle;
+					if (ModMenu.GoldBtn("结算为胜利", 180))
+						GameActions.Schedule(GameActions.WinBattle);
+					GUI.enabled = enabled;
+					ModMenu.Label("训练战由爱丽丝单人出战。战斗中按 F5 可结算胜利。");
+					ModMenu.Label(GameActions.Status);
+				});
 				ModMenu.Card(delegate
 				{
 					ModMenu.BoldLabel("战斗模式");
@@ -26,28 +46,14 @@ namespace MizuofCheatMod.UI
 					{
 						FeatureRegistry.SetEnabled("combat_god", !god);
 					}
-					ModMenu.Label("开启后角色不会受到伤害");
+
 					ModMenu.Gap(4f);
 					bool hk = FeatureRegistry.IsEnabled("combat_1hk");
 					if (ModMenu.Toggle("一击必杀", hk, "攻击即秒杀敌人"))
 					{
 						FeatureRegistry.SetEnabled("combat_1hk", !hk);
 					}
-					ModMenu.Label("开启后攻击即秒杀敌人");
-				});
-				ModMenu.Card(delegate
-				{
-					ModMenu.BoldLabel("当前战斗状态");
-					ModMenu.Gap(2f);
-					Dyn bc = GameReflect.GetSingleton("BattleController");
-					if (bc)
-					{
-						ModMenu.Label("战斗控制器: 可用");
-					}
-					else
-					{
-						ModMenu.Label("战斗未开始或无战斗场景");
-					}
+
 				});
 				ModMenu.Card(delegate
 				{
@@ -64,25 +70,7 @@ namespace MizuofCheatMod.UI
 					}
 					ModMenu.Label("开启后战斗中每帧恢复bstatus值");
 				});
-				ModMenu.Card(delegate
-				{
-					ModMenu.BoldLabel("战斗结算");
-					ModMenu.Gap(2f);
-					if (ModMenu.GoldBtn("立即胜利", 180))
-					{
-						Dyn bc = GameReflect.GetSingleton("BattleController");
-						if (bc)
-						{
-							bc.CM("ToBattleFinishReady", true);
-							ModMenu.Label("已执行");
-						}
-						else
-						{
-							ModMenu.Label("错误: 不在战斗场景中");
-						}
-					}
-					ModMenu.Label("仅在战斗场景中生效");
-				});
+
 			}, delegate
 			{
 				ModMenu.Card(delegate
@@ -105,12 +93,12 @@ namespace MizuofCheatMod.UI
 						FloatRow("男性增益", bs, "buffMale", ref _bufBMale);
 						FloatRow("女性增益", bs, "buffFemale", ref _bufBFemale);
 						ModMenu.Gap(2f);
-						if (ModMenu.GoldBtn("战斗属性一键999", 180))
+						if (ModMenu.GoldBtn("战斗属性设为 99999", 180))
 						{
-							bs.SF("hp", 9999); bs.SF("atk", 999); bs.SF("defence", 999);
-							bs.SF("speed", 999); bs.SF("stamina", 999); bs.SF("batk", 999);
-							bs.SF("watk", 999); bs.SF("mdefence", 999); bs.SF("mstamina", 999);
-							bs.SF("luck", 999); bs.SF("buffMale", 999); bs.SF("buffFemale", 999);
+							bs.SF("hp", 99999); bs.SF("atk", 99999); bs.SF("defence", 99999);
+							bs.SF("speed", 99999); bs.SF("stamina", 99999); bs.SF("batk", 99999);
+							bs.SF("watk", 99999); bs.SF("mdefence", 99999); bs.SF("mstamina", 99999);
+							bs.SF("luck", 99999); bs.SF("buffMale", 99999); bs.SF("buffFemale", 99999);
 							Main.CacheCombatStats();
 							ModMenu.Label("已执行并缓存");
 						}

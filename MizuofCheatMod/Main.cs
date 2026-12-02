@@ -4,7 +4,7 @@ using MizuofCheatMod.UI;
 using MizuofCheatMod.Utils;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(MizuofCheatMod.Main), "MizuofCheatMod", "1.0.1", "Mizuof")]
+[assembly: MelonInfo(typeof(MizuofCheatMod.Main), "MizuofCheatMod", "1.0.12", "Mizuof")]
 [assembly: MelonGame("Neotro Inc.", "MagicalPrincess")]
 
 namespace MizuofCheatMod
@@ -29,17 +29,14 @@ namespace MizuofCheatMod
 		private float _cachedBATK, _cachedWATK, _cachedMDEF, _cachedMSTA, _cachedLUCK;
 		private float _cachedBMale, _cachedBFemale;
 
-		// 延迟时间跳转（防止 GUI 中执行 CloseMonth 导致重入）
-		private static int _pendingTimeJump = -1;
-
 		public override void OnInitializeMelon()
 		{
 			Instance = this;
 			ModConfig.Load();
 			FeatureRegistry.InitDefaults();
 			GameMethodResolver.Scan();
-			MelonLogger.Msg("=== MizuofCheatMod v1.0.1 ===");
-			MelonLogger.Msg("F1=面板  F2=快照  F3=Hook  F4=验证  F5=即赢");
+			MelonLogger.Msg("=== MizuofCheatMod v1.0.12 ===");
+			MelonLogger.Msg($"F1=面板  F2=快照  F3=Hook  F4=验证  F5=即赢  {ModConfig.StorySkipKey}=跳过剧情");
 		}
 
 		public override void OnUpdate()
@@ -77,15 +74,10 @@ namespace MizuofCheatMod
 				RunVerification();
 			}
 			if (Input.GetKeyDown(KeyCode.F5))
-			{
-				// 快捷键: 立即获胜
-				Dyn bc = GameReflect.GetSingleton("BattleController");
-				if (bc)
-				{
-					bc.CM("ToBattleFinishReady", true);
-					MelonLogger.Msg("[F5] 立即获胜已触发");
-				}
-			}
+				GameActions.Schedule(GameActions.WinBattle);
+			if (Input.GetKeyDown(ModConfig.StorySkipKey))
+				GameActions.Schedule(GameActions.SkipCurrentStory);
+			GameActions.ExecutePending();
 
 			// 每帧执行功能循环
 			ExecuteFrameFeatures();
@@ -113,13 +105,7 @@ namespace MizuofCheatMod
 
 		private void ExecuteFrameFeatures()
 		{
-			// 延迟时间跳转（防止 GUI 重入）
-			if (_pendingTimeJump > 0)
-			{
-				int target = _pendingTimeJump;
-				_pendingTimeJump = -1;
-				ExecuteTimeJump(target);
-			}
+
 
 			Dyn status = GameReflect.Status;
 			if (!status)
@@ -142,31 +128,18 @@ namespace MizuofCheatMod
 			}
 
 			// 战斗属性锁定：战斗中每帧恢复 bstatus
-			if (FeatureRegistry.IsEnabled("combat_stat_lock") && _combatStatsCached)
+			if (FeatureRegistry.IsEnabled("combat_stat_lock") && _combatStatsCached &&
+				GameActions.Controller?.isBattleActive == true)
 			{
-				Dyn bc = GameReflect.GetSingleton("BattleController");
-				if (bc)
+				Dyn bs = GameReflect.MyData.O("bstatus");
+				if (bs)
 				{
-					// 检查是否在战斗中：BattleController 有 isBattle / isBattleActive 等属性
-					bool inBattle = bc.I("isBattleStart") > 0 || bc.I("isBattle") > 0;
-					if (!inBattle)
-					{
-						// 尝试通过其他字段判断
-						inBattle = bc.I("battleActive") > 0 || bc.I("isBattleActive") > 0;
-					}
-					if (inBattle)
-					{
-						Dyn bs = GameReflect.MyData.O("bstatus");
-						if (bs)
-						{
-							bs.SF("hp", _cachedHP); bs.SF("atk", _cachedATK);
-							bs.SF("defence", _cachedDEF); bs.SF("speed", _cachedSPD);
-							bs.SF("stamina", _cachedSTA); bs.SF("batk", _cachedBATK);
-							bs.SF("watk", _cachedWATK); bs.SF("mdefence", _cachedMDEF);
-							bs.SF("mstamina", _cachedMSTA); bs.SF("luck", _cachedLUCK);
-							bs.SF("buffMale", _cachedBMale); bs.SF("buffFemale", _cachedBFemale);
-						}
-					}
+					bs.SF("hp", _cachedHP); bs.SF("atk", _cachedATK);
+					bs.SF("defence", _cachedDEF); bs.SF("speed", _cachedSPD);
+					bs.SF("stamina", _cachedSTA); bs.SF("batk", _cachedBATK);
+					bs.SF("watk", _cachedWATK); bs.SF("mdefence", _cachedMDEF);
+					bs.SF("mstamina", _cachedMSTA); bs.SF("luck", _cachedLUCK);
+					bs.SF("buffMale", _cachedBMale); bs.SF("buffFemale", _cachedBFemale);
 				}
 			}
 
@@ -187,70 +160,12 @@ namespace MizuofCheatMod
 					}
 				}
 			}
-
-			if (FeatureRegistry.IsEnabled("shop_all_items"))
-			{
-				// 直接修改 ItemGroupData 的物品组列表，使其包含所有物品ID
-				PatchController.ApplyShopAllItems();
-			}
-		}
-
-		/// <summary>
-		/// 供 TabTime 调用，将跳转调度到下一帧 OnUpdate 执行（防止 GUI 重入）
-		/// </summary>
-		internal static void ScheduleTimeJump(int targetPeriod)
-		{
-			_pendingTimeJump = targetPeriod;
-		}
-
-		/// <summary>
-		/// 实际执行 CloseMonth 循环（在 OnUpdate 中安全执行）
-		/// </summary>
-		private void ExecuteTimeJump(int targetPeriod)
-		{
-			Dyn md = GameReflect.MyData;
-			if (!md) return;
-
-			int current = md.I("period");
-			if (targetPeriod <= current)
-			{
-				MelonLogger.Msg("[时间] 跳转跳过: 目标 " + targetPeriod + " <= 当前 " + current);
-				return;
-			}
-
-			int steps = targetPeriod - current;
-			if (steps > 50)
-			{
-				MelonLogger.Msg("[时间] 跳转取消: 步数 " + steps + " 超过50上限");
-				return;
-			}
-
-			bool wasFrozen = FeatureRegistry.IsEnabled("time_freeze");
-			if (wasFrozen) FeatureRegistry.SetEnabled("time_freeze", false);
-
-			MelonLogger.Msg("[时间] 开始跳转: " + current + " -> " + targetPeriod + " (共" + steps + "步)");
-			for (int i = 0; i < steps; i++)
-			{
-				md.CM("CloseMonth");
-			}
-
-			int actual = md.I("period");
-			if (actual >= targetPeriod)
-			{
-				MelonLogger.Msg("[时间] 跳转完成: 到达 " + actual);
-			}
-			else
-			{
-				MelonLogger.Msg("[时间] 跳转可能未完成: 目标 " + targetPeriod + ", 当前 " + actual);
-			}
-
-			if (wasFrozen) FeatureRegistry.SetEnabled("time_freeze", true);
 		}
 
 		private void RunVerification()
 		{
 			MelonLogger.Msg("");
-			MelonLogger.Msg("== [F4] MizuofCheatMod 功能验证 ==");
+			MelonLogger.Msg("== [F4] MizuofCheatMod 运行检查 ==");
 
 			// 运行时数据
 			Dyn m = GameReflect.MyData;
@@ -328,7 +243,7 @@ namespace MizuofCheatMod
 		private void DumpSnapshot()
 		{
 			System.Text.StringBuilder sb = new System.Text.StringBuilder();
-			sb.AppendLine("== MizuofCheatMod v1.0.1 快照 ==");
+			sb.AppendLine("== MizuofCheatMod v1.0.12 快照 ==");
 			sb.Append("Assembly-CSharp: ");
 			sb.AppendLine(GameHookScanner.IsAssemblyLoaded ? "已加载" : "未加载");
 			sb.Append("Patch: ");

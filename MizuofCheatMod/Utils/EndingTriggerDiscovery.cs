@@ -169,214 +169,21 @@ namespace MizuofCheatMod.Utils
 			MelonLogger.Msg(sb.ToString());
 		}
 
-		/// <summary>
-		/// 触发结局：设置结局数据，将周期推进到最后，让游戏自然触发结局判定
-		/// </summary>
-		internal static bool TriggerEnding(object endingJobObj, int jobId)
+		internal static string TriggerEnding(GameController controller, MyData data, int jobId)
 		{
-			Dyn md = GameReflect.MyData;
-			if (!md)
-			{
-				MelonLogger.Msg("[结局] MyData 不可用");
-				return false;
-			}
+			EndingJobData job = data.endingJobDataList?.Find(candidate => candidate != null && candidate.jobId == jobId);
+			if (job == null) return $"当前存档没有编号为 {jobId} 的结局。";
 
-			// 1. 设置结局数据
-			if (endingJobObj != null)
-			{
-				GameReflect.SetField(md.Obj, "endingJob", endingJobObj);
-				MelonLogger.Msg("[结局] 已设定结局 jobId=" + jobId);
-
-				// 同时设置 endingPartner 为空，避免角色限定冲突
-				Dyn ed = Dyn.Of(endingJobObj);
-				Dyn partnerList = ed.O("partner");
-				if (partnerList && partnerList.Count > 0)
-				{
-					// 如果有 partner 限制，清除 partner 避免匹配失败
-					GameReflect.SetField(md.Obj, "endingPartner", null);
-				}
-			}
-
-			// 2. 设置必要的 ending flag
-			Dyn gs = md.O("gstatus");
-			if (gs)
-			{
-				gs.SI("isShowTrueEnding", 1);
-				// 某些游戏用 isTrueEndingUnlocked
-				try { gs.SI("isTrueEndingUnlocked", 1); } catch { }
-			}
-
-			// 3. 临时关闭 time_freeze（异常安全）
-			bool wasFrozen = FeatureRegistry.IsEnabled("time_freeze");
-			if (wasFrozen) FeatureRegistry.SetEnabled("time_freeze", false);
-
-			bool triggered = false;
-			try
-			{
-				// 4. 计算真正的最大周期
-				int maxPeriod = FindMaxPeriodValue(md);
-				int currentPeriod = md.I("period");
-				MelonLogger.Msg("[结局] 当前周期=" + currentPeriod + ", 最大周期=" + maxPeriod);
-
-				if (maxPeriod > 0)
-				{
-					// 策略A: 设置 period 到最大周期，调用 CloseMonth
-					if (currentPeriod < maxPeriod)
-					{
-						MelonLogger.Msg("[结局] [策略A] period " + currentPeriod + " → " + maxPeriod);
-					}
-					else
-					{
-						MelonLogger.Msg("[结局] [策略A] period 已到最大 (" + currentPeriod + ")，直接推进");
-					}
-
-					md.SI("period", maxPeriod);
-
-					// 确保 situation 是 DAY（有些游戏在夜晚无法 CloseMonth）
-					if (md.I("situation") != 0) md.SI("situation", 0);
-
-					MelonLogger.Msg("[结局] 调用 CloseMonth...");
-					md.CM("CloseMonth");
-
-					int newPeriod = md.I("period");
-					MelonLogger.Msg("[结局] CloseMonth 后 period=" + newPeriod);
-
-					// 检查结局是否已触发 (period 变化或 endingJob 已生效)
-					if (newPeriod > maxPeriod || CheckEndingTriggered(md, jobId))
-					{
-						triggered = true;
-						MelonLogger.Msg("[结局] 结局已触发完成");
-					}
-					else
-					{
-						// 策略B: CloseMonth 未触发，再推进一次
-						MelonLogger.Msg("[结局] [策略B] 再推进一次...");
-						md.SI("period", maxPeriod + 1);
-						md.CM("CloseMonth");
-
-						int newPeriod2 = md.I("period");
-						MelonLogger.Msg("[结局] 二次CloseMonth 后 period=" + newPeriod2);
-
-						if (CheckEndingTriggered(md, jobId) || newPeriod2 > maxPeriod + 1)
-						{
-							triggered = true;
-						}
-						else
-						{
-							// 策略C: 直接注入结局
-							MelonLogger.Msg("[结局] [策略C] 直接注入结局...");
-							triggered = ForceEndingScene(md, jobId);
-						}
-					}
-				}
-				else
-				{
-					MelonLogger.Msg("[结局] 无法识别最大周期，直接调用 CloseMonth");
-					md.CM("CloseMonth");
-					triggered = true;
-				}
-			}
-			finally
-			{
-				if (wasFrozen) FeatureRegistry.SetEnabled("time_freeze", true);
-			}
-
-			if (!triggered)
-			{
-				MelonLogger.Msg("[结局] 所有策略均未触发结局，尝试 F5 快捷键方式处理");
-			}
-
-			return triggered;
+			controller.ToGraduation(job);
+			Main.PanelVisible = false;
+			return $"已提交「{job.name}」毕业剧情。";
 		}
 
-		/// <summary>
-		/// 检查结局是否正确触发
-		/// </summary>
-		private static bool CheckEndingTriggered(Dyn md, int expectedJobId)
+		internal static string QuickTriggerEnding(GameController controller, MyData data)
 		{
-			try
-			{
-				Dyn ej = md.O("endingJob");
-				if (ej && ej.Obj != null)
-				{
-					int actualId = ej.I("jobId");
-					MelonLogger.Msg("[结局] 检查: endingJob.jobId=" + actualId + " (期望=" + expectedJobId + ")");
-					return actualId == expectedJobId;
-				}
-				// 如果 endingJob 为 null，但 period 变化异常也可能是触发了
-				return false;
-			}
-			catch
-			{
-				return false;
-			}
-		}
-
-		/// <summary>
-		/// 强制触发结局场景：直接注入 endingJob 并调用游戏自身的场景切换
-		/// </summary>
-		private static bool ForceEndingScene(Dyn md, int jobId)
-		{
-			try
-			{
-				// 1. 尝试直接调用 EndingController
-				Dyn ec = GameReflect.GetSingleton("EndingController");
-				if (ec && ec.Obj != null)
-				{
-					MelonLogger.Msg("[结局] [Force] 调用 EndingController 方法...");
-					// 常见的 EndingController 方法
-					ec.CM("Init");
-					ec.CM("ToSkip");
-					MelonLogger.Msg("[结局] [Force] EndingController 已触发");
-					return true;
-				}
-
-				// 2. 尝试设置所有 gstatus ending flags
-				Dyn gs = md.O("gstatus");
-				if (gs)
-				{
-					FieldInfo[] fields = gs.Obj.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance);
-					foreach (FieldInfo f in fields)
-					{
-						if (f.Name.ToLowerInvariant().Contains("true") ||
-							f.Name.ToLowerInvariant().Contains("another") ||
-							f.Name.ToLowerInvariant().Contains("ending"))
-						{
-							if (f.FieldType == typeof(bool))
-							{
-								f.SetValue(gs.Obj, true);
-								MelonLogger.Msg("[结局] [Force] 设置 " + f.Name + " = true");
-							}
-							else if (IsNumericType(f.FieldType))
-							{
-								f.SetValue(gs.Obj, 1);
-								MelonLogger.Msg("[结局] [Force] 设置 " + f.Name + " = 1");
-							}
-						}
-					}
-				}
-
-				// 3. 在 MyData 中查找场景切换方法
-				MethodInfo[] methods = md.Obj.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance);
-				foreach (MethodInfo m in methods)
-				{
-					string lower = m.Name.ToLowerInvariant();
-					if ((lower.Contains("ending") || lower.Contains("finish") || lower.Contains("result")) &&
-						m.GetParameters().Length == 0)
-					{
-						MelonLogger.Msg("[结局] [Force] 调用 " + m.Name);
-						m.Invoke(md.Obj, null);
-						return true;
-					}
-				}
-
-				return false;
-			}
-			catch (Exception ex)
-			{
-				MelonLogger.Msg("[结局] [Force] 失败: " + ex.Message);
-				return false;
-			}
+			controller.ChoiceJobByJobWindow();
+			Main.PanelVisible = false;
+			return "已请求打开职业选择。";
 		}
 
 		/// <summary>
@@ -564,39 +371,5 @@ namespace MizuofCheatMod.Utils
 			return null;
 		}
 
-		/// <summary>
-		/// 对外暴露的强制触发入口（供 TabEvents 快速按钮使用）
-		/// </summary>
-		internal static bool QuickTriggerEnding()
-		{
-			Dyn md = GameReflect.MyData;
-			if (!md) return false;
-
-			bool wasFrozen = FeatureRegistry.IsEnabled("time_freeze");
-			if (wasFrozen) FeatureRegistry.SetEnabled("time_freeze", false);
-
-			bool triggered = false;
-			try
-			{
-				int maxPeriod = FindMaxPeriodValue(md);
-				int before = md.I("period");
-
-				// 确保 period 推进到 maxPeriod+1，触发游戏"无更多周期"判定
-				md.SI("period", maxPeriod + 1);
-				if (md.I("situation") != 0) md.SI("situation", 0);
-				MelonLogger.Msg("[结局] 快速触发: period " + before + " → " + (maxPeriod + 1) + ", 调用 CloseMonth");
-				md.CM("CloseMonth");
-
-				int after = md.I("period");
-				MelonLogger.Msg("[结局] 快速触发完成: period " + (maxPeriod + 1) + " -> " + after);
-
-				triggered = (after > maxPeriod + 1);
-			}
-			finally
-			{
-				if (wasFrozen) FeatureRegistry.SetEnabled("time_freeze", true);
-			}
-			return triggered;
-		}
 	}
 }

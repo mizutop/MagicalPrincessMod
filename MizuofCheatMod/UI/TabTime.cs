@@ -5,7 +5,6 @@ namespace MizuofCheatMod.UI
 {
 	internal static class TabTime
 	{
-		private static string _buf = string.Empty;
 		private static bool _frozen;
 
 		internal static void Render()
@@ -57,21 +56,6 @@ namespace MizuofCheatMod.UI
 			{
 				ModMenu.Card(delegate
 				{
-					ModMenu.BoldLabel("时间跳转");
-					ModMenu.Gap(2f);
-					GUILayout.BeginHorizontal();
-					GUILayout.Label("跳转到第", GUIStyleBuilder.ToggleText, GUILayout.Width(60));
-					_buf = GUILayout.TextField(_buf ?? string.Empty, GUIStyleBuilder.TextField,
-						GUILayout.Width(60), GUILayout.Height(18));
-					if (ModMenu.RoseBtn("跳转", 50) && int.TryParse(_buf, out int target))
-					{
-						JumpToPeriod(target);
-					}
-					GUILayout.EndHorizontal();
-					ModMenu.Label("输入目标期数后点跳转，自动推进时间");
-				});
-				ModMenu.Card(delegate
-				{
 					ModMenu.BoldLabel("功能开关");
 					ModMenu.Gap(2f);
 					if (ModMenu.Toggle("时间冻结", _frozen, "阻止时间自动推进"))
@@ -81,48 +65,22 @@ namespace MizuofCheatMod.UI
 					}
 					ModMenu.Label("冻结后游戏内时间不会变化");
 					ModMenu.Gap(4f);
-					if (ModMenu.GoldBtn("执行月末处理", 150))
-					{
-						Dyn md = GameReflect.MyData;
-						if (md)
-						{
-							md.CM("CloseMonth");
-							ModMenu.Label("已执行");
-						}
-					}
-					ModMenu.Label("强制触发月末结算进入下一月");
+					if (ModMenu.GoldBtn("推进到下一期", 150))
+						GameActions.Schedule(() => GameActions.RunFieldAction(AdvanceMonth));
+					ModMenu.Label(GameActions.Status);
 				});
 			});
 		}
 
-		/// <summary>
-		/// 调度时间跳转（通过 Main 的帧更新延迟执行，防止 GUI 重入）
-		/// </summary>
-		private static void JumpToPeriod(int targetPeriod)
+		private static string AdvanceMonth(GameController controller, MyData data)
 		{
-			Dyn md = GameReflect.MyData;
-			if (!md)
-			{
-				ModMenu.Label("游戏数据不可用");
-				return;
-			}
-
-			int current = md.I("period");
-			if (targetPeriod <= current)
-			{
-				ModMenu.Label("目标期数必须大于当前期数 (" + current + ")");
-				return;
-			}
-
-			int steps = targetPeriod - current;
-			if (steps > 50)
-			{
-				ModMenu.Label("一次最多跳转50期，请分批操作");
-				return;
-			}
-
-			Main.ScheduleTimeJump(targetPeriod);
-			ModMenu.Label("已调度跳转至第 " + targetPeriod + " 期");
+			if (FeatureRegistry.IsEnabled("time_freeze")) return "请先关闭时间冻结。";
+			if (data.periodDataList == null || data.statusDataHistory == null || data.period < 0 ||
+				data.period >= data.statusDataHistory.Count || data.period >= data.periodDataList.Count - 1)
+				return "当前已到最后一期或缺少月结数据。";
+			controller.CloseMonth();
+			Main.PanelVisible = false;
+			return "已请求执行本期月末剧情及结算。";
 		}
 	}
 }
